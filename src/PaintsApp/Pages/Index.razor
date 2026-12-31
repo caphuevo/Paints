@@ -1,0 +1,431 @@
+@page "/"
+@using Microsoft.AspNetCore.Components.Forms
+
+<PageTitle>Paint collection</PageTitle>
+
+<div class="paint-app">
+    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <p class="eyebrow mb-1">MINIATURE'S WORKSHOP</p>
+            <h1 class="mb-1">Paint collection</h1>
+            <p class="text-secondary mb-0">Keep your colors organized and easy to find.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <label class="btn btn-outline-secondary mb-0">
+                Import Excel
+                <InputFile OnChange="ImportExcelAsync" accept=".xlsx" class="visually-hidden" disabled="@isBusy" />
+            </label>
+            <button class="btn btn-primary" @onclick="StartCreate" disabled="@isBusy">+ Add paint</button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="alert @(isError ? "alert-danger" : "alert-success")" role="status">@message</div>
+    }
+
+    @if (showForm)
+    {
+        <section class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-4">
+                <h2 class="h4 mb-3">@(editingPaint.Id == 0 ? "Add a paint" : "Edit paint")</h2>
+                <EditForm Model="editingPaint" OnValidSubmit="SavePaintAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="paint-name">Name</label>
+                            <InputText id="paint-name" class="form-control" @bind-Value="editingPaint.PaintName" />
+                            <ValidationMessage For="() => editingPaint.PaintName" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="paint-code">Reference / color code</label>
+                            <InputText id="paint-code" class="form-control" @bind-Value="editingPaint.ColorCode" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="paint-brand">Brand</label>
+                            <InputText id="paint-brand" class="form-control" @bind-Value="editingPaint.Brand" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="paint-size">Size (ml)</label>
+                            <InputNumber id="paint-size" class="form-control" @bind-Value="editingPaint.Size" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="paint-type">Type</label>
+                            <InputText id="paint-type" class="form-control" @bind-Value="editingPaint.Type" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="paint-group">Color group</label>
+                            <InputText id="paint-group" class="form-control" @bind-Value="editingPaint.ColorGroup" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="paint-alias">Alternate name</label>
+                            <InputText id="paint-alias" class="form-control" @bind-Value="editingPaint.AlternatePaintName" />
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end gap-2 mt-4">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@isBusy">Save paint</button>
+                    </div>
+                </EditForm>
+            </div>
+        </section>
+    }
+
+    <section class="card border-0 shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-lg-4">
+                    <label class="form-label" for="search">Search paints</label>
+                    <input id="search" class="form-control" @bind="searchTerm" @bind:event="oninput"
+                           @onkeydown="HandleSearchKeyDown" placeholder="Name, reference, brand, type..." />
+                </div>
+                <div class="col-sm-4 col-lg-2">
+                    <label class="form-label" for="color-group-filter">Color group</label>
+                    <select id="color-group-filter" class="form-select" @bind="colorGroupFilter">
+                        <option value="">All groups</option>
+                        @foreach (var value in filters.ColorGroups)
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-4 col-lg-2">
+                    <label class="form-label" for="type-filter">Type</label>
+                    <select id="type-filter" class="form-select" @bind="typeFilter">
+                        <option value="">All types</option>
+                        @foreach (var value in filters.Types)
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-4 col-lg-2">
+                    <label class="form-label" for="brand-filter">Brand</label>
+                    <select id="brand-filter" class="form-select" @bind="brandFilter">
+                        <option value="">All brands</option>
+                        @foreach (var value in filters.Brands)
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-lg-2 d-flex gap-2">
+                    <button class="btn btn-primary flex-grow-1" @onclick="ApplyFiltersAsync" disabled="@isBusy">Search</button>
+                    <button class="btn btn-outline-secondary" @onclick="ClearFiltersAsync" title="Clear filters" disabled="@isBusy">Clear</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card border-0 shadow-sm">
+        <div class="card-header bg-white border-0 d-flex justify-content-between align-items-center py-3">
+            <h2 class="h5 mb-0">Your paints</h2>
+            <span class="text-secondary small">@totalCount paints</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Reference</th>
+                        <th>Brand</th>
+                        <th>Size</th>
+                        <th>Type</th>
+                        <th>Color group</th>
+                        <th>Alternate name</th>
+                        <th><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (isLoading)
+                    {
+                        <tr><td colspan="8" class="text-center py-5 text-secondary">Loading paints...</td></tr>
+                    }
+                    else if (paints.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center py-5 text-secondary">No paints found. Add one or import your Excel workbook.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var paint in paints)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@paint.PaintName</td>
+                                <td>@(string.IsNullOrWhiteSpace(paint.ColorCode) ? "—" : paint.ColorCode)</td>
+                                <td>@(string.IsNullOrWhiteSpace(paint.Brand) ? "—" : paint.Brand)</td>
+                                <td>@(paint.Size is null ? "—" : $"{paint.Size} ml")</td>
+                                <td>@(string.IsNullOrWhiteSpace(paint.Type) ? "—" : paint.Type)</td>
+                                <td>@(string.IsNullOrWhiteSpace(paint.ColorGroup) ? "—" : paint.ColorGroup)</td>
+                                <td>@(string.IsNullOrWhiteSpace(paint.AlternatePaintName) ? "—" : paint.AlternatePaintName)</td>
+                                <td class="text-end text-nowrap">
+                                    <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => StartEdit(paint)">Edit</button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeletePaintAsync(paint)">Delete</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer bg-white d-flex flex-wrap align-items-center justify-content-between gap-3">
+            <span class="text-secondary small">
+                @if (totalCount > 0)
+                {
+                    <span>Showing @((pageNumber - 1) * pageSize + 1)–@Math.Min(pageNumber * pageSize, totalCount) of @totalCount</span>
+                }
+                else
+                {
+                    <span>Showing 0 paints</span>
+                }
+            </span>
+            <div class="d-flex align-items-center gap-2">
+                <label for="page-size" class="small text-secondary">Rows</label>
+                <select id="page-size" class="form-select form-select-sm page-size" @bind="pageSize" @bind:after="ChangePageSizeAsync">
+                    <option value="10">10</option>
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                </select>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ChangePageAsync(pageNumber - 1)"
+                        disabled="@(isBusy || pageNumber <= 1)">Previous</button>
+                <span class="small text-nowrap">Page @pageNumber of @totalPages</span>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ChangePageAsync(pageNumber + 1)"
+                        disabled="@(isBusy || pageNumber >= totalPages)">Next</button>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    [Inject] private IPaintService PaintService { get; set; } = null!;
+    [Inject] private IJSRuntime JSRuntime { get; set; } = null!;
+
+    private List<Paint> paints = [];
+    private PaintFilterOptions filters = new([], [], []);
+    private bool filtersLoaded;
+    private Paint editingPaint = new();
+    private bool showForm;
+    private bool isLoading = true;
+    private bool isBusy;
+    private bool isError;
+    private string? message;
+    private string searchTerm = string.Empty;
+    private string colorGroupFilter = string.Empty;
+    private string typeFilter = string.Empty;
+    private string brandFilter = string.Empty;
+    private int pageNumber = 1;
+    private int pageSize = 20;
+    private int totalCount;
+    private int totalPages => Math.Max(1, (int)Math.Ceiling((double)totalCount / pageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPaintsAsync();
+    }
+
+    private async Task LoadPaintsAsync(bool refreshFilters = false)
+    {
+        isLoading = true;
+        try
+        {
+            var result = await PaintService.GetPaintsAsync(
+                pageNumber, pageSize, searchTerm, colorGroupFilter, typeFilter, brandFilter);
+            totalCount = result.TotalCount;
+            if (pageNumber > totalPages)
+            {
+                pageNumber = totalPages;
+                result = await PaintService.GetPaintsAsync(
+                    pageNumber, pageSize, searchTerm, colorGroupFilter, typeFilter, brandFilter);
+                totalCount = result.TotalCount;
+            }
+            paints = result.Items;
+
+            if (refreshFilters || !filtersLoaded)
+            {
+                filters = await PaintService.GetFilterOptionsAsync();
+                filtersLoaded = true;
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            SetError($"Could not load paints. {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        pageNumber = 1;
+        await LoadPaintsAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        searchTerm = string.Empty;
+        colorGroupFilter = string.Empty;
+        typeFilter = string.Empty;
+        brandFilter = string.Empty;
+        await ApplyFiltersAsync();
+    }
+
+    private async Task HandleSearchKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            await ApplyFiltersAsync();
+        }
+    }
+
+    private async Task ChangePageAsync(int page)
+    {
+        if (page < 1 || page > totalPages)
+        {
+            return;
+        }
+
+        pageNumber = page;
+        await LoadPaintsAsync();
+    }
+
+    private async Task ChangePageSizeAsync()
+    {
+        pageNumber = 1;
+        await LoadPaintsAsync();
+    }
+
+    private void StartCreate()
+    {
+        editingPaint = new Paint();
+        showForm = true;
+        ClearMessage();
+    }
+
+    private void StartEdit(Paint paint)
+    {
+        editingPaint = new Paint
+        {
+            Id = paint.Id,
+            PaintName = paint.PaintName,
+            ColorCode = paint.ColorCode,
+            Brand = paint.Brand,
+            Size = paint.Size,
+            AlternatePaintName = paint.AlternatePaintName,
+            Type = paint.Type,
+            ColorGroup = paint.ColorGroup
+        };
+        showForm = true;
+        ClearMessage();
+    }
+
+    private async Task SavePaintAsync()
+    {
+        isBusy = true;
+        try
+        {
+            if (editingPaint.Id == 0)
+            {
+                await PaintService.AddAsync(editingPaint);
+                message = "Paint added.";
+            }
+            else
+            {
+                await PaintService.UpdateAsync(editingPaint);
+                message = "Paint updated.";
+            }
+            isError = false;
+            showForm = false;
+            await LoadPaintsAsync(refreshFilters: true);
+        }
+        catch (HttpRequestException ex)
+        {
+            SetError($"Could not save paint. {ex.Message}");
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task DeletePaintAsync(Paint paint)
+    {
+        bool confirmed;
+        try
+        {
+            confirmed = await JSRuntime.InvokeAsync<bool>("confirm", $"Delete '{paint.PaintName}'?");
+        }
+        catch (JSException ex)
+        {
+            SetError($"Could not confirm deletion. {ex.Message}");
+            return;
+        }
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        isBusy = true;
+        try
+        {
+            await PaintService.DeleteAsync(paint.Id);
+            message = $"'{paint.PaintName}' deleted.";
+            isError = false;
+            await LoadPaintsAsync(refreshFilters: true);
+        }
+        catch (HttpRequestException ex)
+        {
+            SetError($"Could not delete paint. {ex.Message}");
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ImportExcelAsync(InputFileChangeEventArgs args)
+    {
+        var file = args.File;
+        if (!file.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            SetError("Choose an .xlsx workbook.");
+            return;
+        }
+
+        isBusy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            var result = await PaintService.ImportExcelAsync(stream, file.Name);
+            message = $"Import complete: {result.Added} added, {result.Updated} updated, {result.Skipped} blank rows skipped.";
+            isError = false;
+            pageNumber = 1;
+            await LoadPaintsAsync(refreshFilters: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
+        {
+            SetError($"Could not import workbook. {ex.Message}");
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void CancelEdit() => showForm = false;
+
+    private void SetError(string value)
+    {
+        message = value;
+        isError = true;
+    }
+
+    private void ClearMessage()
+    {
+        message = null;
+        isError = false;
+    }
+
+}
